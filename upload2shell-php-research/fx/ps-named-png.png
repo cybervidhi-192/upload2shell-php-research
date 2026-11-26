@@ -1,0 +1,5 @@
+%!PS-Adobe-3.0
+%%Title: harmless-fixture
+/Helvetica findfont 12 scalefont setfont
+72 720 moveto (lab fixture - harmless) show
+showpage

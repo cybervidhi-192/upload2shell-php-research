@@ -1,0 +1,4 @@
+%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 100 20
+/Helvetica findfont 10 scalefont setfont
+5 5 moveto (lab fixture - harmless) show

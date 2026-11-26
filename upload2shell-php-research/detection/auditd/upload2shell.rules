@@ -1,0 +1,33 @@
+## Upload2Shell (CVE-2026-125396) hunting rules -- PRODUCTION-CANDIDATE, NOT YET VALIDATED IN THIS LAB.
+## Install: copy to /etc/audit/rules.d/60-upload2shell.rules && augenrules --load
+## Review noise on a staging host first. uid 33 = www-data (Debian/Ubuntu), uid 7 = lp (CUPS), per pwn.ai.
+## Containers: auditd on the HOST sees container processes with host-visible UIDs; if user namespaces
+## remap UIDs, adjust the numbers. Paths below are host paths.
+
+# 1. Any execution of Ghostscript binaries (baseline for "unexpected gs execution")
+-w /usr/bin/gs       -p x -k gs_exec
+-w /usr/bin/gsc      -p x -k gs_exec
+-w /usr/local/bin/gs -p x -k gs_exec
+
+# 2. ImageMagick entry points (parent side of the IM -> gs relationship)
+-w /usr/bin/convert  -p x -k im_exec
+-w /usr/bin/magick   -p x -k im_exec
+-w /usr/bin/identify -p x -k im_exec
+
+# 3. Web / PHP-FPM / renderer service accounts executing anything (filter downstream by exe path)
+-a always,exit -F arch=b64 -S execve -F euid=33 -k webuser_execve
+-a always,exit -F arch=b64 -S execve -F euid=7  -k cups_lp_execve
+
+# 4. Shell binaries executed (join with 3 + parent process in your SIEM)
+-w /bin/sh        -p x -k shell_exec
+-w /bin/dash      -p x -k shell_exec
+-w /bin/bash      -p x -k shell_exec
+-w /usr/bin/bash  -p x -k shell_exec
+
+# 5. Writes into application / web directories (adjust to your layout; add upload dirs)
+-w /var/www -p wa -k webroot_write
+
+## Hunting with ausearch (examples):
+##   ausearch -k gs_exec -i | aureport -x --summary
+##   ausearch -k webuser_execve -i --start today | grep -E 'exe=/(usr/)?bin/(sh|bash|dash)'
+##   ausearch -k shell_exec -ui 33 -i

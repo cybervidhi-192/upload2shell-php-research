@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HARDENED policy for the secure configuration.
+     Verify it is actually in effect: `magick -list policy` (or `identify -list policy`). -->
+<policymap>
+  <!-- Resource ceilings -->
+  <policy domain="resource" name="memory" value="128MiB"/>
+  <policy domain="resource" name="map"    value="256MiB"/>
+  <policy domain="resource" name="disk"   value="256MiB"/>
+  <policy domain="resource" name="time"   value="10"/>
+  <policy domain="resource" name="width"  value="8KP"/>
+  <policy domain="resource" name="height" value="8KP"/>
+  <policy domain="resource" name="area"   value="64MP"/>
+
+  <!-- Interpreter-backed formats: the ones that can end up in Ghostscript -->
+  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPSI,EPSF,EPI,EPT,PDF,XPS,PCL}"/>
+  <!-- Script / indirect-read / network coders -->
+  <policy domain="coder" rights="none" pattern="{MVG,MSL,TEXT,LABEL,CAPTION,HTTP,HTTPS,FTP,URL,EPHEMERAL,MSVG,SVG}"/>
+  <!-- Pseudo-filenames that read files or spawn commands -->
+  <policy domain="path"  rights="none" pattern="@*"/>
+  <policy domain="path"  rights="none" pattern="|*"/>
+</policymap>

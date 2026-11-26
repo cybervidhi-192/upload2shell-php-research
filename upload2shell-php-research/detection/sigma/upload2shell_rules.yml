@@ -1,0 +1,108 @@
+# Sigma rules for Upload2Shell hunting. PRODUCTION-CANDIDATE: syntax-checked as YAML only,
+# not converted/tested against a SIEM in this lab. Tune the parent lists to your stack.
+title: Ghostscript Executed by Web Server, PHP-FPM or ImageMagick
+id: 7b0c2c1e-5a6b-4f0e-9a41-0c0d6f2b1a01
+status: experimental
+description: >
+  Ghostscript started by a web/PHP/ImageMagick/CUPS parent. Expected on hosts that thumbnail PDFs,
+  so this is a visibility/baselining rule, not an alert on its own.
+references:
+  - https://pwn.ai/upload2shell/research.html
+  - https://www.sophos.com/en-us/security-advisories/sophos-sa-20261123-upload2shell
+author: Upload2Shell research lab
+date: 2026-11-24
+tags: [attack.initial-access, attack.t1190]
+logsource: {product: linux, category: process_creation}
+detection:
+  selection_image:
+    Image|endswith: ['/gs', '/gsc']
+  selection_parent:
+    ParentImage|endswith: ['/php-fpm', '/apache2', '/httpd', '/nginx', '/convert', '/magick', '/identify', '/cupsd', '/gstopdf']
+  condition: selection_image and selection_parent
+falsepositives:
+  - Legitimate PDF/EPS thumbnailing, CUPS print filters, document-management workers
+level: low
+---
+title: Shell Spawned by Ghostscript, ImageMagick or Web/PHP Process
+id: 7b0c2c1e-5a6b-4f0e-9a41-0c0d6f2b1a02
+status: experimental
+description: A shell whose parent is a renderer or web-facing process. Renderers have no reason to start shells.
+references:
+  - https://pwn.ai/upload2shell/research.html
+author: Upload2Shell research lab
+date: 2026-11-24
+tags: [attack.execution, attack.t1059.004, attack.initial-access, attack.t1190, attack.defense-evasion, attack.t1211]
+logsource: {product: linux, category: process_creation}
+detection:
+  selection_child:
+    Image|endswith: ['/sh', '/bash', '/dash']
+  selection_parent:
+    ParentImage|endswith: ['/gs', '/gsc', '/convert', '/magick', '/php-fpm', '/apache2', '/httpd', '/nginx']
+  condition: selection_child and selection_parent
+falsepositives:
+  - PHP code that legitimately shells out (exec/system); CMS plugins; deployment hooks run by the web user
+level: high
+---
+title: Renderer or Web User Creates Script File in Web/Application Directory
+id: 7b0c2c1e-5a6b-4f0e-9a41-0c0d6f2b1a03
+status: experimental
+description: gs/ImageMagick/php-fpm creating server-side script files under web or application directories.
+references:
+  - https://pwn.ai/upload2shell/research.html
+author: Upload2Shell research lab
+date: 2026-11-24
+tags: [attack.persistence, attack.t1505.003]
+logsource: {product: linux, category: file_event}
+detection:
+  selection_proc:
+    Image|endswith: ['/gs', '/convert', '/magick', '/php-fpm']
+  selection_path:
+    TargetFilename|contains: ['/var/www/', '/srv/app/', '/usr/share/nginx/']
+  selection_ext:
+    TargetFilename|endswith: ['.php', '.phtml', '.phar', '.sh', '.pl', '.py']
+  condition: selection_proc and selection_path and selection_ext
+falsepositives:
+  - Framework cache/compile steps writing PHP files (e.g. template caches); exclude known cache dirs
+level: high
+---
+# Lab-specific: needs the JSON app log from this repo ingested as service "upload2shell".
+title: PostScript or EPS Content Uploaded Under an Image or PDF Name
+id: 7b0c2c1e-5a6b-4f0e-9a41-0c0d6f2b1a04
+status: experimental
+description: The lab app logs content_kind=postscript alongside an image/PDF extension. Port the field names to your own app log.
+author: Upload2Shell research lab
+date: 2026-11-24
+tags: [attack.defense-evasion, attack.t1036.008, attack.initial-access, attack.t1190]
+logsource: {product: upload2shell, service: app}
+detection:
+  selection:
+    event: 'validation'
+    content_kind: 'postscript'
+    ext: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf']
+  condition: selection
+falsepositives:
+  - Users genuinely uploading EPS renamed by mistake
+level: medium
+---
+title: Repeated Upload Processing Failures
+id: 7b0c2c1e-5a6b-4f0e-9a41-0c0d6f2b1a05
+status: experimental
+description: Burst of processing failures from the lab app (Sigma correlation; requires a backend supporting correlations).
+author: Upload2Shell research lab
+date: 2026-11-24
+tags: [attack.initial-access, attack.t1190]
+correlation:
+  type: event_count
+  rules: [upload2shell_processing_failed]
+  group-by: [host]
+  timespan: 5m
+  condition: {gte: 10}
+level: medium
+---
+title: Upload2Shell Processing Failed (helper for correlation)
+name: upload2shell_processing_failed
+logsource: {product: upload2shell, service: app}
+detection:
+  selection: {event: 'processing_failed'}
+  condition: selection
+level: informational

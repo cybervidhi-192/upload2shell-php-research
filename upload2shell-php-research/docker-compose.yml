@@ -1,0 +1,109 @@
+# Upload2Shell research lab. AUTHORISED LOCAL USE ONLY.
+# - Everything published binds to 127.0.0.1.
+# - The two PHP-FPM services sit ONLY on an `internal: true` network => no outbound traffic.
+# - There is no intentionally vulnerable renderer: config A uses a harmless simulator.
+name: upload2shell-lab
+
+x-hardening: &hardening
+  read_only: true
+  user: "33:33"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: ${MEM_LIMIT:-256m}
+  cpus: ${CPUS:-0.5}
+  pids_limit: ${PIDS_LIMIT:-64}
+  restart: "no"
+
+x-app: &app
+  <<: *hardening
+  build:
+    context: .
+    dockerfile: lab/Dockerfile
+    args:
+      PHP_IMAGE: ${PHP_IMAGE:-php:8.4-fpm-trixie}
+  image: upload2shell-lab:local
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    - /srv/uploads:rw,noexec,nosuid,nodev,size=64m,uid=33,gid=33,mode=0750
+    - /srv/thumbs:rw,noexec,nosuid,nodev,size=64m,uid=33,gid=33,mode=0750
+    - /srv/lab-markers:rw,noexec,nosuid,nodev,size=1m,uid=33,gid=33,mode=0750
+
+services:
+  app-vulnsim:                       # A. simulated vulnerable architecture
+    <<: *app
+    networks: [backend]
+    environment:
+      PIPELINE_MODE: vulnerable-sim
+    volumes:
+      - ./lab/php-vulnsim.ini:/usr/local/etc/php/conf.d/zz-lab.ini:ro
+      - lab-logs-vulnsim:/var/log/lab
+
+  app-secure:                        # B. secured architecture
+    <<: *app
+    networks: [backend]
+    environment:
+      PIPELINE_MODE: secure
+    volumes:
+      - ./lab/php-secure.ini:/usr/local/etc/php/conf.d/zz-lab.ini:ro
+      - lab-logs-secure:/var/log/lab
+
+  web:
+    <<: *hardening
+    image: nginxinc/nginx-unprivileged:stable
+    user: "101:101"
+    networks: [backend, edge]        # edge is the only non-internal network, used for the loopback port publish
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT_VULNSIM:-8081}:8081"
+      - "${BIND_ADDR:-127.0.0.1}:${PORT_SECURE:-8082}:8082"
+    volumes:
+      - ./lab/nginx.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    depends_on: [app-vulnsim, app-secure]
+
+  monitor:                           # follows structured app logs from both configurations
+    <<: *hardening
+    image: busybox:stable
+    networks: [backend]
+    command: ["sh", "-c", "touch /l1/app.jsonl /l2/app.jsonl 2>/dev/null; tail -n0 -F /l1/app.jsonl /l2/app.jsonl"]
+    volumes:
+      - lab-logs-vulnsim:/l1:ro
+      - lab-logs-secure:/l2:ro
+    profiles: ["monitor"]
+
+  inventory:                         # one-shot: renderer/dependency inventory, no network
+    <<: *app
+    network_mode: none
+    environment:
+      PIPELINE_MODE: secure
+    command: ["/srv/poc/renderer_inventory.sh"]
+    profiles: ["tools"]
+
+  gs-trace:                          # one-shot, PERMISSIVE policy image: does ImageMagick's delegate path reach gs?
+    <<: *app                         # HARMLESS fixtures only. Offline (network_mode: none).
+    build:
+      context: .
+      dockerfile: lab/Dockerfile
+      args:
+        PHP_IMAGE: ${PHP_IMAGE:-php:8.4-fpm-trixie}
+        IM_POLICY: permissive
+    image: upload2shell-lab:trace-permissive
+    network_mode: none
+    entrypoint: ["/srv/poc/trace_gs_invocation.sh"]
+    profiles: ["tools"]
+
+  gs-trace-hardened:                 # same tool, HARDENED policy image, for the before/after comparison
+    <<: *app
+    network_mode: none
+    entrypoint: ["/srv/poc/trace_gs_invocation.sh"]
+    profiles: ["tools"]
+
+networks:
+  backend:
+    internal: true                   # no route to the outside world
+  edge:
+    driver: bridge
+
+volumes:
+  lab-logs-vulnsim:
+  lab-logs-secure:

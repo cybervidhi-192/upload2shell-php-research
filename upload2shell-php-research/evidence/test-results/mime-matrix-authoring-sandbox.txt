@@ -1,0 +1,13 @@
+# Produced in the AUTHORING SANDBOX (not the lab) on 2026-11-24T10:00:21Z by tests/mime-tests/mime_matrix.sh
+# Shows libmagic classifying fixtures by CONTENT regardless of extension.
+fixture              ext    libmagic (real content)                         
+empty.png            png    inode/x-empty                                   
+eps-named-jpg.jpg    jpg    application/postscript                          
+pdf-named-png.png    png    application/pdf                                 
+png-named-pdf.pdf    pdf    image/png                                       
+ps-named-png.png     png    application/postscript                          
+shell.php.png        png    image/png                                       
+text-named-png.png   png    text/plain                                      
+valid.jpg            jpg    image/jpeg                                      
+valid.pdf            pdf    application/pdf                                 
+valid.png            png    image/png                                       

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PERMISSIVE policy: resource limits only. Used ONLY by the offline `gs-trace` tool profile to
+     show, with a HARMLESS PDF, whether ImageMagick's delegate path reaches Ghostscript.
+     Never mount this into a service that accepts uploads from a network. -->
+<policymap>
+  <policy domain="resource" name="time" value="10"/>
+  <policy domain="resource" name="memory" value="128MiB"/>
+  <policy domain="coder" rights="read|write" pattern="{PS,PS2,PS3,EPS,PDF}"/>
+</policymap>

@@ -1,0 +1,45 @@
+# Splunk SPL -- PRODUCTION-CANDIDATE, NOT VALIDATED IN THIS LAB. Adjust index/sourcetype names.
+# Assumes: auditd = index=linux sourcetype=linux:audit ; Sysmon for Linux = sourcetype="sysmon:linux"
+#          lab app JSON log = index=lab sourcetype=upload2shell:app (KV auto-extracted from JSON)
+
+# 1) Ghostscript executed (auditd key from detection/auditd/upload2shell.rules)
+index=linux sourcetype=linux:audit key=gs_exec type=SYSCALL
+| stats count min(_time) as first max(_time) as last values(auid) as auid values(uid) as uid by host exe
+| convert ctime(first) ctime(last)
+
+# 2) ImageMagick/web parent -> Ghostscript (Sysmon for Linux, EventCode 1 = process create)
+index=linux sourcetype="sysmon:linux" EventCode=1 Image="*/gs"
+  (ParentImage="*/php-fpm*" OR ParentImage="*/convert" OR ParentImage="*/magick" OR ParentImage="*/apache2" OR ParentImage="*/cupsd")
+| stats count values(CommandLine) as cmd by host User ParentImage Image
+
+# 3) Shell spawned by renderer / web process (high fidelity)
+index=linux sourcetype="sysmon:linux" EventCode=1 (Image="*/sh" OR Image="*/bash" OR Image="*/dash")
+  (ParentImage="*/gs" OR ParentImage="*/convert" OR ParentImage="*/magick" OR ParentImage="*/php-fpm*" OR ParentImage="*/apache2" OR ParentImage="*/nginx")
+| table _time host User ParentImage ParentCommandLine Image CommandLine
+
+# 4) Renderer or web user creating script files in app/web dirs (Sysmon EventCode 11)
+index=linux sourcetype="sysmon:linux" EventCode=11
+  (Image="*/gs" OR Image="*/convert" OR Image="*/magick" OR Image="*/php-fpm*")
+  (TargetFilename="/var/www/*" OR TargetFilename="/srv/app/*")
+  (TargetFilename="*.php" OR TargetFilename="*.phtml" OR TargetFilename="*.phar" OR TargetFilename="*.sh")
+| table _time host Image TargetFilename
+
+# 5) PostScript/EPS content under an image or PDF name (lab app log)
+index=lab sourcetype=upload2shell:app event=validation content_kind=postscript
+  (ext=png OR ext=jpg OR ext=jpeg OR ext=gif OR ext=webp OR ext=pdf)
+| table _time host request_id name ext declared_mime finfo_mime accepted reason sha256
+
+# 6) Suspicious upload followed by renderer activity, same request (lab app log)
+index=lab sourcetype=upload2shell:app (event=validation OR event=gs_entry_point_reached OR event=simulated_renderer_finished)
+| stats values(event) as events values(content_kind) as kinds values(name) as name min(_time) as t by request_id
+| where like(mvjoin(events,","), "%gs_entry_point_reached%") AND mvfind(kinds,"postscript")>=0
+
+# 7) Repeated processing failures (5-minute bursts)
+index=lab sourcetype=upload2shell:app event=processing_failed
+| bin _time span=5m | stats count by _time host | where count>=10
+
+# 8) Abnormal thumbnail generation volume (z-score vs the host's own history)
+index=lab sourcetype=upload2shell:app event=thumbnail_created
+| bin _time span=5m | stats count by _time host
+| eventstats avg(count) as mu stdev(count) as sd by host
+| where count > mu + 3*sd AND count >= 20

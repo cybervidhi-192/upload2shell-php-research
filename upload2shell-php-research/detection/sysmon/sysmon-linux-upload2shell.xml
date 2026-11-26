@@ -1,0 +1,32 @@
+<!-- Sysmon for Linux example - PRODUCTION-CANDIDATE, NOT VALIDATED IN THIS LAB.
+     Load: sudo sysmon -accepteula -i detection/sysmon/sysmon-linux-upload2shell.xml
+     Schema version differs between Sysmon for Linux releases: check `sysmon -s` on your build. -->
+<Sysmon schemaversion="4.81">
+  <EventFiltering>
+    <RuleGroup name="gs-and-imagemagick" groupRelation="or">
+      <ProcessCreate onmatch="include">
+        <Image condition="end with">/gs</Image>
+        <Image condition="end with">/gsc</Image>
+        <Image condition="end with">/convert</Image>
+        <Image condition="end with">/magick</Image>
+        <ParentImage condition="end with">/gs</ParentImage>
+        <ParentImage condition="end with">/convert</ParentImage>
+        <ParentImage condition="end with">/magick</ParentImage>
+      </ProcessCreate>
+    </RuleGroup>
+    <RuleGroup name="web-parent-spawns-shell" groupRelation="and">
+      <ProcessCreate onmatch="include">
+        <ParentImage condition="contains any">php-fpm;apache2;httpd;nginx;gs;convert;magick</ParentImage>
+        <Image condition="contains any">/sh;/bash;/dash</Image>
+      </ProcessCreate>
+    </RuleGroup>
+    <RuleGroup name="renderer-file-creation" groupRelation="or">
+      <FileCreate onmatch="include">
+        <Image condition="end with">/gs</Image>
+        <Image condition="end with">/convert</Image>
+        <Image condition="end with">/magick</Image>
+        <TargetFilename condition="contains">/var/www/</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>
